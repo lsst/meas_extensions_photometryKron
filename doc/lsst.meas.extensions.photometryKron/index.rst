@@ -7,6 +7,7 @@ lsst.meas.extensions.photometryKron
 ###################################
 
 The ``lsst.meas.extensions.photometryKron`` module provides algorithms for Kron photometry.
+It's a measurement extension: its plugins work with the measurement framework of :ref:`lsst.meas.base <lsst.meas.base>`.
 
 .. _lsst.meas.extensions.photometryKron-contributing:
 
