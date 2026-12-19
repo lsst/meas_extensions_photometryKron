@@ -366,8 +366,6 @@ std::pair<double, double> KronAperture::measureFlux(
 
 /**
  * @brief A class that knows how to calculate fluxes using the KRON photometry algorithm
- *
- * @ingroup meas/algorithms
  */
 KronFluxAlgorithm::KronFluxAlgorithm(
     KronFluxControl const & ctrl,
