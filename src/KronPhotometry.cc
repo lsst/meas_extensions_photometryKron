@@ -281,6 +281,8 @@ std::shared_ptr<KronAperture> KronAperture::determineRadius(
         } catch(lsst::pex::exceptions::OutOfRangeError &e) {
             if (i == 0) {
                 LSST_EXCEPT_ADD(e, "Determining Kron aperture");
+            } else {
+                axes.scale(radius/axes.getDeterminantRadius());
             }
             break;                      // use the radius we have
         }
@@ -290,12 +292,13 @@ std::shared_ptr<KronAperture> KronAperture::determineRadius(
         }
 
         radius = iRFunctor.getIr()*sqrt(axes.getB()/axes.getA());
+        // Set axes to our current estimate of R_K, also if this is the last
+        // iteration: until here they have the radius that was searched.
+        axes.scale(radius/axes.getDeterminantRadius());
         if (radius <= radius0) {
             break;
         }
         radius0 = radius;
-
-        axes.scale(radius/axes.getDeterminantRadius()); // set axes to our current estimate of R_K
 
         if (radius > ctrl.maxRadius) {
             throw LSST_EXCEPT(BadKronException, "Kron radius too large");
