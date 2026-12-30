@@ -555,7 +555,8 @@ class KronPhotometryTestCase(lsst.utils.tests.TestCase):
             if kfac > 1.5:
                 tol = 0.1
             else:
-                tol = 0.5
+                # The expected flux is 0.58% above that of a sampled Gaussian if a = b = 2.
+                tol = 0.55
         else:
             tol = 0.30
 
