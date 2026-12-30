@@ -643,6 +643,29 @@ class KronPhotometryTestCase(lsst.utils.tests.TestCase):
                                ]))
                         raise
 
+    def testForcedFlags(self):
+        """Check that forced fluxes are flagged if they cannot be measured.
+        """
+        name = "ext_photometryKron_KronFlux_"
+        exposure = makeGalaxy(self.width, self.height, 1.0e4, 3.0, 3.0, 0.0)
+        center = geom.Point2D(0.5*self.width, 0.5*self.height)
+        source = measureFree(exposure, center, makeMeasurementConfig())
+        self.assertFalse(source[name + "flag"])
+        radius = source[name + "radius"]
+        config = makeMeasurementConfig(forced=True)
+        # The last radius makes the aperture larger than the image, but
+        # smaller than the largest one that uses the sinc coefficients.
+        config.plugins["ext_photometryKron_KronFlux"].maxSincRadius = 1.0e3
+        for value, flag in ((radius, None), (math.nan, "flag_bad_radius"), (0.0, "flag_bad_radius"),
+                            (0.5*self.width, "flag_edge")):
+            with self.subTest(radius=value):
+                source[name + "radius"] = value
+                forced = measureForced(exposure, source, exposure.getWcs(), config)
+                self.assertEqual(forced[name + "flag"], flag is not None)
+                self.assertEqual(math.isfinite(forced[name + "instFlux"]), flag is None)
+                if flag is not None:
+                    self.assertTrue(forced[name + flag])
+
 
 class TestMemory(lsst.utils.tests.MemoryTestCase):
     pass

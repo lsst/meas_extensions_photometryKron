@@ -328,6 +328,9 @@ std::pair<double, double> photometer(
     }
     try {
         base::ApertureFluxResult fluxResult = base::ApertureFluxAlgorithm::computeSincFlux<float>(image, aperture);
+        if (fluxResult.getFlag(base::ApertureFluxAlgorithm::APERTURE_TRUNCATED.number)) {
+            throw LSST_EXCEPT(pex::exceptions::LengthError, "The aperture is not inside the image");
+        }
         return std::make_pair(fluxResult.instFlux, fluxResult.instFluxErr);
     } catch(pex::exceptions::LengthError &e) {
         LSST_EXCEPT_ADD(e, (boost::format("Measuring Kron flux for object at (%.3f, %.3f);"
@@ -408,7 +411,7 @@ void KronFluxAlgorithm::_applyAperture(
     ) const
 {
     double const rad = aperture.getAxes().getDeterminantRadius();
-    if (rad < std::numeric_limits<double>::epsilon()) {
+    if (!(rad >= std::numeric_limits<double>::epsilon())) {  // also true for NaN
         throw LSST_EXCEPT(
             meas::base::MeasurementError,
             BAD_RADIUS.doc,
