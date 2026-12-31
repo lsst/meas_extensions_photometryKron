@@ -461,6 +461,48 @@ class KronPhotometryTestCase(lsst.utils.tests.TestCase):
                 else:
                     self.assertFalse(flags_K, msg)
 
+    def testSmallRadius(self):
+        """Check that a first moment smaller than that of the PSF gives the
+        Kron radius of the PSF, and not the radius that was searched.
+        """
+        sigma, flux, nsigma, kfac = 2.0, 1.0e4, 6.0, 2.5
+        exposure = makeGalaxy(self.width, self.height, flux, sigma, sigma, 0.0)
+        exposure.setPsf(afwDetection.GaussianPsf(21, 21, sigma))
+        # The first moment is 1.25 sigma for a Gaussian. An oversubtracted
+        # background reduces it to 0.8 sigma, and hardly changes the shape.
+        exposure.image.array[:] -= 3.1e-4*flux
+        config = makeMeasurementConfig(nsigma=nsigma, kfac=kfac)
+        config.plugins["ext_photometryKron_KronFlux"].enforceMinimumRadius = True
+        center = geom.Point2D(0.5*self.width, 0.5*self.height)
+        for nIterForRadius in (1, 3):
+            with self.subTest(nIterForRadius=nIterForRadius):
+                config.plugins["ext_photometryKron_KronFlux"].nIterForRadius = nIterForRadius
+                source = measureFree(exposure, center, config)
+                name = "ext_photometryKron_KronFlux_"
+                self.assertFalse(source[name + "flag"])
+                self.assertTrue(source[name + "flag_small_radius"])
+                self.assertTrue(source[name + "flag_used_psf_radius"])
+                self.assertFloatsAlmostEqual(source[name + "radius"], source[name + "psf_radius"], rtol=1e-6)
+                self.assertLess(source[name + "radius"], 1.5*sigma)
+
+    def testIterationReachesEdge(self):
+        """Check that the radius of the last iteration is used if the ellipse
+        of the next one reaches the edge of the image.
+        """
+        sigma, flux = 3.0, 1.0e4
+        exposure = makeGalaxy(self.width, self.height, flux, sigma, sigma, 0.0, dx=20.3 - 0.5*self.width)
+        exposure.setPsf(afwDetection.GaussianPsf(21, 21, 1.0))
+        center = geom.Point2D(20.3, 0.5*self.height)
+        name = "ext_photometryKron_KronFlux_"
+        radii = []
+        for nIterForRadius in (1, 2, 3):
+            with self.subTest(nIterForRadius=nIterForRadius):
+                config = makeMeasurementConfig(nsigma=6.0, nIterForRadius=nIterForRadius, kfac=2.5)
+                source = measureFree(exposure, center, config)
+                self.assertFalse(source[name + "flag"])
+                radii.append(source[name + "radius"])
+        self.assertFloatsAlmostEqual(np.array(radii), radii[0], rtol=1e-6)
+
     def getTolRad(self, a, b):
         """Return R_K tolerance in hundredths of a pixel.
         """
@@ -513,7 +555,8 @@ class KronPhotometryTestCase(lsst.utils.tests.TestCase):
             if kfac > 1.5:
                 tol = 0.1
             else:
-                tol = 0.5
+                # The expected flux is 0.58% above that of a sampled Gaussian if a = b = 2.
+                tol = 0.55
         else:
             tol = 0.30
 
@@ -600,6 +643,29 @@ class KronPhotometryTestCase(lsst.utils.tests.TestCase):
                                 )
                                ]))
                         raise
+
+    def testForcedFlags(self):
+        """Check that forced fluxes are flagged if they cannot be measured.
+        """
+        name = "ext_photometryKron_KronFlux_"
+        exposure = makeGalaxy(self.width, self.height, 1.0e4, 3.0, 3.0, 0.0)
+        center = geom.Point2D(0.5*self.width, 0.5*self.height)
+        source = measureFree(exposure, center, makeMeasurementConfig())
+        self.assertFalse(source[name + "flag"])
+        radius = source[name + "radius"]
+        config = makeMeasurementConfig(forced=True)
+        # The last radius makes the aperture larger than the image, but
+        # smaller than the largest one that uses the sinc coefficients.
+        config.plugins["ext_photometryKron_KronFlux"].maxSincRadius = 1.0e3
+        for value, flag in ((radius, None), (math.nan, "flag_bad_radius"), (0.0, "flag_bad_radius"),
+                            (0.5*self.width, "flag_edge")):
+            with self.subTest(radius=value):
+                source[name + "radius"] = value
+                forced = measureForced(exposure, source, exposure.getWcs(), config)
+                self.assertEqual(forced[name + "flag"], flag is not None)
+                self.assertEqual(math.isfinite(forced[name + "instFlux"]), flag is None)
+                if flag is not None:
+                    self.assertTrue(forced[name + flag])
 
 
 class TestMemory(lsst.utils.tests.MemoryTestCase):

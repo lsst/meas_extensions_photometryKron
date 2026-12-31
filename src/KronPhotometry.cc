@@ -281,6 +281,8 @@ std::shared_ptr<KronAperture> KronAperture::determineRadius(
         } catch(lsst::pex::exceptions::OutOfRangeError &e) {
             if (i == 0) {
                 LSST_EXCEPT_ADD(e, "Determining Kron aperture");
+            } else {
+                axes.scale(radius/axes.getDeterminantRadius());
             }
             break;                      // use the radius we have
         }
@@ -290,12 +292,13 @@ std::shared_ptr<KronAperture> KronAperture::determineRadius(
         }
 
         radius = iRFunctor.getIr()*sqrt(axes.getB()/axes.getA());
+        // Set axes to our current estimate of R_K, also if this is the last
+        // iteration: until here they have the radius that was searched.
+        axes.scale(radius/axes.getDeterminantRadius());
         if (radius <= radius0) {
             break;
         }
         radius0 = radius;
-
-        axes.scale(radius/axes.getDeterminantRadius()); // set axes to our current estimate of R_K
 
         if (radius > ctrl.maxRadius) {
             throw LSST_EXCEPT(BadKronException, "Kron radius too large");
@@ -325,6 +328,9 @@ std::pair<double, double> photometer(
     }
     try {
         base::ApertureFluxResult fluxResult = base::ApertureFluxAlgorithm::computeSincFlux<float>(image, aperture);
+        if (fluxResult.getFlag(base::ApertureFluxAlgorithm::APERTURE_TRUNCATED.number)) {
+            throw LSST_EXCEPT(pex::exceptions::LengthError, "The aperture is not inside the image");
+        }
         return std::make_pair(fluxResult.instFlux, fluxResult.instFluxErr);
     } catch(pex::exceptions::LengthError &e) {
         LSST_EXCEPT_ADD(e, (boost::format("Measuring Kron flux for object at (%.3f, %.3f);"
@@ -405,7 +411,7 @@ void KronFluxAlgorithm::_applyAperture(
     ) const
 {
     double const rad = aperture.getAxes().getDeterminantRadius();
-    if (rad < std::numeric_limits<double>::epsilon()) {
+    if (!(rad >= std::numeric_limits<double>::epsilon())) {  // also true for NaN
         throw LSST_EXCEPT(
             meas::base::MeasurementError,
             BAD_RADIUS.doc,
